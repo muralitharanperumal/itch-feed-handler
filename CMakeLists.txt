@@ -19,3 +19,10 @@ target_compile_options(itch-feed-handler PRIVATE
 target_link_options(itch-feed-handler PRIVATE
   $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
+
+enable_testing()
+
+add_executable(sequence_tracker_test tests/sequence_tracker_test.cpp)
+target_include_directories(sequence_tracker_test PRIVATE include)
+target_compile_options(sequence_tracker_test PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sequence_tracker_test COMMAND sequence_tracker_test)
