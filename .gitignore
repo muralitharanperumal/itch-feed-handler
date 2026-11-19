@@ -1,0 +1,8 @@
+build/
+itch-feed-handler
+*.o
+*.obj
+*.exe
+*.out
+*.dSYM/
+.DS_Store
