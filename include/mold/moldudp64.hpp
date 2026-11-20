@@ -11,6 +11,8 @@
 
 namespace mold {
 
+inline constexpr std::size_t kHeaderSize = 20;   // session(10) + sequence(8) + count(2)
+
 struct MoldHeader {
     std::array<char, 10> session;
     uint64_t sequence;
@@ -18,7 +20,7 @@ struct MoldHeader {
 };
 
 inline std::optional<MoldHeader> parse_mold_header(std::span<const std::byte> pkt) {
-    if (pkt.size() < 20) return std::nullopt;
+    if (pkt.size() < kHeaderSize) return std::nullopt;
 
     MoldHeader moldHeader;
 

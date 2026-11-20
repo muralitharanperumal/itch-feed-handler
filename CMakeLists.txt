@@ -22,7 +22,13 @@ target_link_options(itch-feed-handler PRIVATE
 
 enable_testing()
 
-add_executable(sequence_tracker_test tests/sequence_tracker_test.cpp)
-target_include_directories(sequence_tracker_test PRIVATE include)
-target_compile_options(sequence_tracker_test PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME sequence_tracker_test COMMAND sequence_tracker_test)
+function(add_unit_test name)
+  add_executable(${name} tests/${name}.cpp)
+  target_include_directories(${name} PRIVATE include)
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+add_unit_test(sequence_tracker_test)
+add_unit_test(replay_test)
+add_unit_test(messages_test)

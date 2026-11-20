@@ -3,14 +3,12 @@
 #include <iostream>
 #include <span>
 #include <string>
-#include <string_view>
 
-#include "common/byte_reader.hpp"
+#include "feed/packet_processor.hpp"
 #include "itch/messages.hpp"
-#include "mold/moldudp64.hpp"
+#include "mold/sequence_tracker.hpp"
 
 void handle_message(std::span<const std::byte> msg);
-void process_packet(std::span<const std::byte> pkt);
 
 void handle_message(std::span<const std::byte> msg) {
     if (msg.empty()) return;
@@ -34,38 +32,22 @@ void handle_message(std::span<const std::byte> msg) {
         std::cout << "  Price: " << order->price << "\n";
         break;
     }
+    case 'D': {
+        auto del = itch::parse_order_delete(msg);
+        if (!del) {
+            std::cerr << "Malformed Order Delete (" << msg.size() << " bytes)\n";
+            return;
+        }
+        std::cout << "Order Delete\n";
+        std::cout << "  Locate: " << del->locate << "\n";
+        std::cout << "  Tracking: " << del->tracking << "\n";
+        std::cout << "  Timestamp: " << del->timestamp_ns << "\n";
+        std::cout << "  Order Ref: " << del->order_ref << "\n";
+        break;
+    }
     default:
         std::cout << "Unhandled message type '" << type << "' (" << msg.size() << " bytes)\n";
         break;
-    }
-}
-
-void process_packet(std::span<const std::byte> pkt) {
-    auto header = mold::parse_mold_header(pkt);
-    if (!header) {
-        std::cerr << "Packet too short for MoldUDP64 header\n";
-        return;
-    }
-
-    std::cout << "Session: " << std::string_view(header->session.data(), header->session.size()) << "\n";
-    std::cout << "Sequence: " << header->sequence << "\n";
-    std::cout << "Count: " << header->count << "\n";
-
-    std::size_t offset = 20;  // just after the header
-    for (uint16_t i = 0; i < header->count; ++i) {
-        if (offset + 2 > pkt.size()) {
-            std::cerr << "Truncated packet: missing length field for message " << i << "\n";
-            return;
-        }
-        const uint16_t len = read_be<uint16_t>(pkt.subspan(offset).first<2>());
-
-        if (offset + 2 + len > pkt.size()) {
-            std::cerr << "Truncated packet: message " << i << " claims " << len << " bytes\n";
-            return;
-        }
-        handle_message(pkt.subspan(offset + 2, len));
-
-        offset += 2 + len;  // jump to the next length field
     }
 }
 
@@ -80,6 +62,12 @@ int main() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9,
     };
 
-    process_packet(std::as_bytes(std::span{pkt}));
+    mold::SequenceTracker tracker;
+    const auto bytes = std::as_bytes(std::span{pkt});
+
+    std::cout << "--- packet seq=1000 count=2 ---\n";
+    feed::process_packet(bytes, tracker, handle_message);   // both messages handled
+    std::cout << "--- same packet again ---\n";
+    feed::process_packet(bytes, tracker, handle_message);   // duplicate: nothing handled
     return 0;
 }
