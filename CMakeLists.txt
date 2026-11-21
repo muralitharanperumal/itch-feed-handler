@@ -3,6 +3,8 @@ project(itch-feed-handler CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)           # strict -std=c++23, not gnu++23
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # build/compile_commands.json for editor tooling
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)

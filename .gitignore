@@ -6,3 +6,4 @@ itch-feed-handler
 *.out
 *.dSYM/
 .DS_Store
+.vscode/

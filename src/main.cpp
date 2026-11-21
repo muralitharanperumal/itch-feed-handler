@@ -4,15 +4,20 @@
 #include <span>
 #include <string>
 
-#include "feed/packet_processor.hpp"
+#include "feed/sequencer.hpp"
 #include "itch/messages.hpp"
-#include "mold/sequence_tracker.hpp"
 
-void handle_message(std::span<const std::byte> msg);
+void handle_message(uint64_t seq, std::span<const std::byte> msg);
+void handle_gap(uint64_t first, uint64_t count);
 
-void handle_message(std::span<const std::byte> msg) {
+void handle_gap(uint64_t first, uint64_t count) {
+    std::cerr << "GAP " << first << "-" << (first + count - 1) << " (" << count << " lost)\n";
+}
+
+void handle_message(uint64_t seq, std::span<const std::byte> msg) {
     if (msg.empty()) return;
 
+    std::cout << "[seq " << seq << "] ";
     const char type = std::to_integer<char>(msg[0]);
     switch (type) {
     case 'A': {
@@ -62,12 +67,12 @@ int main() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9,
     };
 
-    mold::SequenceTracker tracker;
+    feed::Sequencer sequencer;
     const auto bytes = std::as_bytes(std::span{pkt});
 
     std::cout << "--- packet seq=1000 count=2 ---\n";
-    feed::process_packet(bytes, tracker, handle_message);   // both messages handled
+    sequencer.on_packet(bytes, feed::Clock::now(), handle_message, handle_gap);   // both handled
     std::cout << "--- same packet again ---\n";
-    feed::process_packet(bytes, tracker, handle_message);   // duplicate: nothing handled
+    sequencer.on_packet(bytes, feed::Clock::now(), handle_message, handle_gap);   // duplicate
     return 0;
 }
