@@ -37,6 +37,63 @@ inline MsgHeader parse_header(std::span<const std::byte> data) {
     return h;
 }
 
+// ---- S: System Event (12 bytes) ----
+// What phase the trading day is in. Not about any one stock: header.locate is 0.
+
+enum class SystemEventCode : char {
+    StartOfMessages    = 'O',   // the feed has begun for the day
+    StartOfSystemHours = 'S',
+    StartOfMarketHours = 'Q',   // 09:30, the open
+    EndOfMarketHours   = 'M',   // 16:00, the close
+    EndOfSystemHours   = 'E',
+    EndOfMessages      = 'C',   // the last message of the day
+};
+
+struct SystemEvent {
+    static constexpr std::size_t kSize = 12;
+
+    MsgHeader       header;
+    SystemEventCode event_code;   // may hold a code not listed above: compare, don't assume
+};
+
+inline std::optional<SystemEvent> parse_system_event(std::span<const std::byte> data) {
+    if (data.size() < SystemEvent::kSize) return std::nullopt;
+
+    SystemEvent event;
+    event.header = parse_header(data);
+    if (event.header.type != 'S') return std::nullopt;
+
+    event.event_code = static_cast<SystemEventCode>(std::to_integer<char>(data[11]));
+    return event;
+}
+
+// ---- R: Stock Directory (39 bytes) ----
+// Sent before the open, one per stock: announces today's locate for each symbol
+// (the locate is header.locate). Only the fields a book builder needs are parsed;
+// the rest (market category, financial status, issue classification, ...) are skipped.
+
+struct StockDirectory {
+    static constexpr std::size_t kSize = 39;
+
+    MsgHeader header;           // header.locate: the locate this stock uses today
+    char      stock[8];         // space-padded, NOT null-terminated
+    uint32_t  round_lot_size;
+    char      authenticity;     // 'P' = production, 'T' = test symbol
+};
+
+inline std::optional<StockDirectory> parse_stock_directory(std::span<const std::byte> data) {
+    if (data.size() < StockDirectory::kSize) return std::nullopt;
+
+    StockDirectory dir;
+    dir.header = parse_header(data);
+    if (dir.header.type != 'R') return std::nullopt;
+
+    std::memcpy(dir.stock, data.subspan<11, 8>().data(), sizeof(dir.stock));
+    dir.round_lot_size = read_be<uint32_t>(data.subspan<21, 4>());
+    dir.authenticity = std::to_integer<char>(data[29]);
+    return dir;
+}
+
 // ---- A: Add Order (36 bytes) ----
 
 struct AddOrder {

@@ -58,10 +58,21 @@ std::span<const std::byte> bytes(const uint8_t (&a)[N]) {
     return std::as_bytes(std::span{a});
 }
 
-// All sample messages share locate 13 and tracking 0; type and timestamp differ.
-void check_header(const std::string& msg, const itch::MsgHeader& h, char type, uint64_t ts) {
+// S: Start of Market Hours ('Q') at 09:30:00. Locate 0: not about any one stock.
+const uint8_t kSystemEvent[] = {
+    0x53, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xF0, 0x00, 0x51 };
+
+// R: AAPL gets locate 13 today (sent at 03:00:00), common stock, round lot 100, production
+const uint8_t kStockDirectory[] = {
+    0x52, 0x00, 0x0D, 0x00, 0x00, 0x09, 0xD2, 0x92, 0x29, 0xE0, 0x00, 0x41, 0x41, 0x50, 0x4C, 0x20,
+    0x20, 0x20, 0x20, 0x51, 0x4E, 0x00, 0x00, 0x00, 0x64, 0x4E, 0x43, 0x5A, 0x20, 0x50, 0x20, 0x4E,
+    0x31, 0x4E, 0x00, 0x00, 0x00, 0x00, 0x4E };
+
+// Most samples have locate 13 (AAPL) and tracking 0; type and timestamp differ.
+void check_header(const std::string& msg, const itch::MsgHeader& h, char type, uint64_t ts,
+                  uint16_t locate = 13) {
     check((msg + " header.type = '" + type + "'").c_str(), h.type == type);
-    check((msg + " header.locate = 13").c_str(), h.locate == 13);
+    check((msg + " header.locate = " + std::to_string(locate)).c_str(), h.locate == locate);
     check((msg + " header.tracking = 0").c_str(), h.tracking == 0);
     check((msg + " header.timestamp = " + std::to_string(ts)).c_str(), h.timestamp_ns == ts);
 }
@@ -187,7 +198,47 @@ int main() {
               !itch::parse_order_replace(bytes(kOrderExecutedWithPrice)));
     }
 
+    // ---- S: System Event ----
+    {
+        auto s = itch::parse_system_event(bytes(kSystemEvent));
+        check("System Event parses", s.has_value());
+        if (s) {
+            check_header("System Event", s->header, 'S', 34200000000000ULL, /*locate=*/0);
+            check("System Event event_code = 'Q' (start of market hours)",
+                  s->event_code == itch::SystemEventCode::StartOfMarketHours);
+        }
+        check("System Event rejects 11 bytes",
+              !itch::parse_system_event(bytes(kSystemEvent).first(itch::SystemEvent::kSize - 1)));
+        check("System Event rejects an Add Order (long enough, wrong type)",
+              !itch::parse_system_event(bytes(kAddOrder)));
+    }
+
+    // ---- R: Stock Directory ----
+    {
+        auto r = itch::parse_stock_directory(bytes(kStockDirectory));
+        check("Stock Directory parses", r.has_value());
+        if (r) {
+            check_header("Stock Directory", r->header, 'R', 10800000000000ULL);   // 03:00:00
+            check("Stock Directory stock = 'AAPL    '", std::memcmp(r->stock, "AAPL    ", 8) == 0);
+            check("Stock Directory round_lot_size = 100", r->round_lot_size == 100);
+            check("Stock Directory authenticity = 'P'", r->authenticity == 'P');
+        }
+        check("Stock Directory rejects 38 bytes",
+              !itch::parse_stock_directory(
+                  bytes(kStockDirectory).first(itch::StockDirectory::kSize - 1)));
+
+        // No other sample is 39 bytes long, so use the R sample with its type byte changed.
+        uint8_t not_r[sizeof(kStockDirectory)];
+        std::memcpy(not_r, kStockDirectory, sizeof(not_r));
+        not_r[0] = 'A';
+        check("Stock Directory rejects a wrong type byte",
+              !itch::parse_stock_directory(bytes(not_r)));
+    }
+
     // Sample sizes match the spec, so a typo in a sample array can't hide a parser bug.
+    check("sample sizes: S=12 R=39",
+          sizeof(kSystemEvent) == itch::SystemEvent::kSize &&
+          sizeof(kStockDirectory) == itch::StockDirectory::kSize);
     check("sample sizes: E=31 C=36 X=23 U=35",
           sizeof(kOrderExecuted) == itch::OrderExecuted::kSize &&
           sizeof(kOrderExecutedWithPrice) == itch::OrderExecutedWithPrice::kSize &&
