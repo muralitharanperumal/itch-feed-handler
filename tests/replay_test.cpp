@@ -12,6 +12,7 @@
 
 #include "feed/sequencer.hpp"
 #include "mold/sequence_tracker.hpp"
+#include "samples.hpp"
 
 namespace {
 
@@ -23,17 +24,10 @@ using feed::Clock;
 const Clock::time_point t0{};
 constexpr auto kTimeout = 100us;
 
-// Sample ITCH messages (same bytes as in main.cpp). Content doesn't matter here:
-// messages carry no sequence number, so the same bytes work at any position.
-const uint8_t kAddOrder[] = {
-    0x41, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xF0, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, 0x42, 0x00, 0x00, 0x00, 0x64,
-    0x41, 0x41, 0x50, 0x4C, 0x20, 0x20, 0x20, 0x20, 0x00, 0x1C, 0xEA, 0x58,
-};
-const uint8_t kOrderDelete[] = {
-    0x44, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xDA, 0x03, 0x88, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9,
-};
+// Sample ITCH messages. Content doesn't matter here: messages carry no sequence
+// number, so the same bytes work at any position.
+using test_samples::kAddOrder;
+using test_samples::kOrderDelete;
 
 void put_be(Bytes& out, uint64_t value, int width) {
     for (int i = width - 1; i >= 0; --i) {

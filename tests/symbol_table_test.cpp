@@ -9,6 +9,7 @@
 
 #include "itch/messages.hpp"
 #include "itch/symbol_table.hpp"
+#include "samples.hpp"
 
 namespace {
 
@@ -19,11 +20,7 @@ void check(const char* name, bool ok) {
     if (!ok) ++failures;
 }
 
-// R: AAPL gets locate 13 today (same sample as messages_test).
-const uint8_t kStockDirectory[] = {
-    0x52, 0x00, 0x0D, 0x00, 0x00, 0x09, 0xD2, 0x92, 0x29, 0xE0, 0x00, 0x41, 0x41, 0x50, 0x4C, 0x20,
-    0x20, 0x20, 0x20, 0x51, 0x4E, 0x00, 0x00, 0x00, 0x64, 0x4E, 0x43, 0x5A, 0x20, 0x50, 0x20, 0x4E,
-    0x31, 0x4E, 0x00, 0x00, 0x00, 0x00, 0x4E };
+using test_samples::kStockDirectory;   // R: AAPL gets locate 13 today
 
 // A Stock Directory with just the fields SymbolTable reads. `stock` is padded to 8.
 itch::StockDirectory directory(uint16_t locate, std::string_view stock) {
