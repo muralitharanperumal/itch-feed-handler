@@ -27,9 +27,9 @@ void handle_message(uint64_t seq, std::span<const std::byte> msg) {
             return;
         }
         std::cout << "Add Order\n";
-        std::cout << "  Locate: " << order->locate << "\n";
-        std::cout << "  Tracking: " << order->tracking << "\n";
-        std::cout << "  Timestamp: " << order->timestamp_ns << "\n";
+        std::cout << "  Locate: " << order->header.locate << "\n";
+        std::cout << "  Tracking: " << order->header.tracking << "\n";
+        std::cout << "  Timestamp: " << order->header.timestamp_ns << "\n";
         std::cout << "  Order Ref: " << order->order_ref << "\n";
         std::cout << "  Side: " << order->side << "\n";
         std::cout << "  Shares: " << order->shares << "\n";
@@ -44,9 +44,9 @@ void handle_message(uint64_t seq, std::span<const std::byte> msg) {
             return;
         }
         std::cout << "Order Delete\n";
-        std::cout << "  Locate: " << del->locate << "\n";
-        std::cout << "  Tracking: " << del->tracking << "\n";
-        std::cout << "  Timestamp: " << del->timestamp_ns << "\n";
+        std::cout << "  Locate: " << del->header.locate << "\n";
+        std::cout << "  Tracking: " << del->header.tracking << "\n";
+        std::cout << "  Timestamp: " << del->header.timestamp_ns << "\n";
         std::cout << "  Order Ref: " << del->order_ref << "\n";
         break;
     }
