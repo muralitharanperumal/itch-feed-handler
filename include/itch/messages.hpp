@@ -85,4 +85,110 @@ inline std::optional<OrderDelete> parse_order_delete(std::span<const std::byte> 
     return del;
 }
 
+// ---- E: Order Executed (31 bytes) ----
+// Some shares traded at the order's own price. No price or side here: look up order_ref.
+
+struct OrderExecuted {
+    static constexpr std::size_t kSize = 31;
+
+    MsgHeader header;
+    uint64_t  order_ref;
+    uint32_t  executed_shares;
+    uint64_t  match_number;   // unique trade id
+};
+
+inline std::optional<OrderExecuted> parse_order_executed(std::span<const std::byte> data) {
+    if (data.size() < OrderExecuted::kSize) return std::nullopt;
+
+    OrderExecuted exec;
+    exec.header = parse_header(data);
+    if (exec.header.type != 'E') return std::nullopt;
+
+    exec.order_ref = read_be<uint64_t>(data.subspan<11, 8>());
+    exec.executed_shares = read_be<uint32_t>(data.subspan<19, 4>());
+    exec.match_number = read_be<uint64_t>(data.subspan<23, 8>());
+    return exec;
+}
+
+// ---- C: Order Executed With Price (36 bytes) ----
+// Traded at a different price than the order's (e.g. in an auction). Same as E, plus:
+
+struct OrderExecutedWithPrice {
+    static constexpr std::size_t kSize = 36;
+
+    MsgHeader header;
+    uint64_t  order_ref;
+    uint32_t  executed_shares;
+    uint64_t  match_number;      // unique trade id
+    char      printable;         // 'Y' = counts in volume statistics, 'N' = doesn't
+    uint32_t  execution_price;   // 4 implied decimals
+};
+
+inline std::optional<OrderExecutedWithPrice>
+parse_order_executed_with_price(std::span<const std::byte> data) {
+    if (data.size() < OrderExecutedWithPrice::kSize) return std::nullopt;
+
+    OrderExecutedWithPrice exec;
+    exec.header = parse_header(data);
+    if (exec.header.type != 'C') return std::nullopt;
+
+    exec.order_ref = read_be<uint64_t>(data.subspan<11, 8>());
+    exec.executed_shares = read_be<uint32_t>(data.subspan<19, 4>());
+    exec.match_number = read_be<uint64_t>(data.subspan<23, 8>());
+    exec.printable = static_cast<char>(data[31]);
+    exec.execution_price = read_be<uint32_t>(data.subspan<32, 4>());
+    return exec;
+}
+
+// ---- X: Order Cancel (23 bytes) ----
+// Some shares cancelled; the order stays on the book with the rest.
+
+struct OrderCancel {
+    static constexpr std::size_t kSize = 23;
+
+    MsgHeader header;
+    uint64_t  order_ref;
+    uint32_t  cancelled_shares;
+};
+
+inline std::optional<OrderCancel> parse_order_cancel(std::span<const std::byte> data) {
+    if (data.size() < OrderCancel::kSize) return std::nullopt;
+
+    OrderCancel cancel;
+    cancel.header = parse_header(data);
+    if (cancel.header.type != 'X') return std::nullopt;
+
+    cancel.order_ref = read_be<uint64_t>(data.subspan<11, 8>());
+    cancel.cancelled_shares = read_be<uint32_t>(data.subspan<19, 4>());
+    return cancel;
+}
+
+// ---- U: Order Replace (35 bytes) ----
+// Not an edit: the original order is removed and a new one added (new id, size, price).
+// The side is inherited from the original; the new order goes to the back of its level.
+
+struct OrderReplace {
+    static constexpr std::size_t kSize = 35;
+
+    MsgHeader header;
+    uint64_t  original_order_ref;
+    uint64_t  new_order_ref;
+    uint32_t  shares;            // new total, not a delta
+    uint32_t  price;             // new price, 4 implied decimals
+};
+
+inline std::optional<OrderReplace> parse_order_replace(std::span<const std::byte> data) {
+    if (data.size() < OrderReplace::kSize) return std::nullopt;
+
+    OrderReplace replace;
+    replace.header = parse_header(data);
+    if (replace.header.type != 'U') return std::nullopt;
+
+    replace.original_order_ref = read_be<uint64_t>(data.subspan<11, 8>());
+    replace.new_order_ref = read_be<uint64_t>(data.subspan<19, 8>());
+    replace.shares = read_be<uint32_t>(data.subspan<27, 4>());
+    replace.price = read_be<uint32_t>(data.subspan<31, 4>());
+    return replace;
+}
+
 } // namespace itch

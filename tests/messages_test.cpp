@@ -5,6 +5,7 @@
 #include <cstring>
 #include <iostream>
 #include <span>
+#include <string>
 
 #include "itch/messages.hpp"
 
@@ -27,6 +28,43 @@ const uint8_t kAddOrder[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, 0x42, 0x00, 0x00, 0x00, 0x64,
     0x41, 0x41, 0x50, 0x4C, 0x20, 0x20, 0x20, 0x20, 0x00, 0x1C, 0xEA, 0x58,
 };
+
+// The life of order 1001 (BUY 100 AAPL @ 189.50) after it is added:
+
+// E: 40 shares of 1001 executed (match 5001)                         → 60 left
+const uint8_t kOrderExecuted[] = {
+    0x45, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xF3, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x03, 0xE9, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x13, 0x89 };
+
+// C: 20 shares of 1001 executed @ 189.5500, printable (match 5002)   → 40 left
+const uint8_t kOrderExecutedWithPrice[] = {
+    0x43, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xF7, 0xD0, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x03, 0xE9, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x13, 0x8A, 0x59,
+    0x00, 0x1C, 0xEC, 0x4C };
+
+// X: 10 shares of 1001 cancelled                                      → 30 left
+const uint8_t kOrderCancel[] = {
+    0x58, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xFB, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x03, 0xE9, 0x00, 0x00, 0x00, 0x0A };
+
+// U: 1001 replaced by 1002: 200 shares @ 189.6000   → 1001 gone, 1002 is a BUY (side inherited)
+const uint8_t kOrderReplace[] = {
+    0x55, 0x00, 0x0D, 0x00, 0x00, 0x1F, 0x1A, 0xCE, 0xD9, 0xFF, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x03, 0xE9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xEA, 0x00, 0x00, 0x00, 0xC8, 0x00,
+    0x1C, 0xEE, 0x40 };
+
+template <std::size_t N>
+std::span<const std::byte> bytes(const uint8_t (&a)[N]) {
+    return std::as_bytes(std::span{a});
+}
+
+// All sample messages share locate 13 and tracking 0; type and timestamp differ.
+void check_header(const std::string& msg, const itch::MsgHeader& h, char type, uint64_t ts) {
+    check((msg + " header.type = '" + type + "'").c_str(), h.type == type);
+    check((msg + " header.locate = 13").c_str(), h.locate == 13);
+    check((msg + " header.tracking = 0").c_str(), h.tracking == 0);
+    check((msg + " header.timestamp = " + std::to_string(ts)).c_str(), h.timestamp_ns == ts);
+}
 
 } // namespace
 
@@ -80,6 +118,81 @@ int main() {
           !itch::parse_order_delete(del_bytes.first(18)).has_value());
     check("Order Delete rejects an Add Order",
           !itch::parse_order_delete(std::as_bytes(std::span{kAddOrder})).has_value());
+
+    // ---- E: Order Executed ----
+    {
+        auto e = itch::parse_order_executed(bytes(kOrderExecuted));
+        check("Order Executed parses", e.has_value());
+        if (e) {
+            check_header("Order Executed", e->header, 'E', 34200000001000ULL);
+            check("Order Executed order_ref = 1001", e->order_ref == 1001);
+            check("Order Executed executed_shares = 40", e->executed_shares == 40);
+            check("Order Executed match_number = 5001", e->match_number == 5001);
+        }
+        check("Order Executed rejects 30 bytes",
+              !itch::parse_order_executed(bytes(kOrderExecuted).first(itch::OrderExecuted::kSize - 1)));
+        check("Order Executed rejects a 'C' (same layout start, wrong type)",
+              !itch::parse_order_executed(bytes(kOrderExecutedWithPrice)));
+    }
+
+    // ---- C: Order Executed With Price ----
+    {
+        auto c = itch::parse_order_executed_with_price(bytes(kOrderExecutedWithPrice));
+        check("Order Executed With Price parses", c.has_value());
+        if (c) {
+            check_header("Order Executed With Price", c->header, 'C', 34200000002000ULL);
+            check("Order Executed With Price order_ref = 1001", c->order_ref == 1001);
+            check("Order Executed With Price executed_shares = 20", c->executed_shares == 20);
+            check("Order Executed With Price match_number = 5002", c->match_number == 5002);
+            check("Order Executed With Price printable = 'Y'", c->printable == 'Y');
+            check("Order Executed With Price execution_price = 1895500 (189.5500)",
+                  c->execution_price == 1895500);
+        }
+        check("Order Executed With Price rejects 35 bytes",
+              !itch::parse_order_executed_with_price(
+                  bytes(kOrderExecutedWithPrice).first(itch::OrderExecutedWithPrice::kSize - 1)));
+        check("Order Executed With Price rejects an Add Order (same size, wrong type)",
+              !itch::parse_order_executed_with_price(bytes(kAddOrder)));
+    }
+
+    // ---- X: Order Cancel ----
+    {
+        auto x = itch::parse_order_cancel(bytes(kOrderCancel));
+        check("Order Cancel parses", x.has_value());
+        if (x) {
+            check_header("Order Cancel", x->header, 'X', 34200000003000ULL);
+            check("Order Cancel order_ref = 1001", x->order_ref == 1001);
+            check("Order Cancel cancelled_shares = 10", x->cancelled_shares == 10);
+        }
+        check("Order Cancel rejects 22 bytes",
+              !itch::parse_order_cancel(bytes(kOrderCancel).first(itch::OrderCancel::kSize - 1)));
+        check("Order Cancel rejects an 'E' (long enough, wrong type)",
+              !itch::parse_order_cancel(bytes(kOrderExecuted)));
+    }
+
+    // ---- U: Order Replace ----
+    {
+        auto u = itch::parse_order_replace(bytes(kOrderReplace));
+        check("Order Replace parses", u.has_value());
+        if (u) {
+            check_header("Order Replace", u->header, 'U', 34200000004000ULL);
+            check("Order Replace original_order_ref = 1001", u->original_order_ref == 1001);
+            check("Order Replace new_order_ref = 1002", u->new_order_ref == 1002);
+            check("Order Replace shares = 200", u->shares == 200);
+            check("Order Replace price = 1896000 (189.6000)", u->price == 1896000);
+        }
+        check("Order Replace rejects 34 bytes",
+              !itch::parse_order_replace(bytes(kOrderReplace).first(itch::OrderReplace::kSize - 1)));
+        check("Order Replace rejects a 'C' (long enough, wrong type)",
+              !itch::parse_order_replace(bytes(kOrderExecutedWithPrice)));
+    }
+
+    // Sample sizes match the spec, so a typo in a sample array can't hide a parser bug.
+    check("sample sizes: E=31 C=36 X=23 U=35",
+          sizeof(kOrderExecuted) == itch::OrderExecuted::kSize &&
+          sizeof(kOrderExecutedWithPrice) == itch::OrderExecutedWithPrice::kSize &&
+          sizeof(kOrderCancel) == itch::OrderCancel::kSize &&
+          sizeof(kOrderReplace) == itch::OrderReplace::kSize);
 
     std::cout << (failures == 0 ? "All cases passed\n" : "Some cases FAILED\n");
     return failures == 0 ? 0 : 1;
