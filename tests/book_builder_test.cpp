@@ -1,5 +1,7 @@
-// Tests for book::BookBuilder: the lesson's 11-message sequence on one stock.
-// BookBuilder takes parsed structs, so no bytes are needed: we build them directly.
+// Tests for the book builders: the lesson's 11-message sequence on one stock, plus
+// replace and two-stock cases. Every test runs against both level types (std::map and
+// sorted vector): same messages, same expected book.
+// The builders take parsed structs, so no bytes are needed: we build them directly.
 
 #include <cstdint>
 #include <iostream>
@@ -11,9 +13,10 @@
 namespace {
 
 int failures = 0;
+std::string current = "";   // which builder is under test: "map" or "vector"
 
 void check(const std::string& name, bool ok) {
-    std::cout << (ok ? "PASS " : "FAIL ") << name << "\n";
+    std::cout << (ok ? "PASS " : "FAIL ") << "[" << current << "] " << name << "\n";
     if (!ok) ++failures;
 }
 
@@ -105,7 +108,8 @@ bool same(const std::optional<std::pair<uint32_t, book::Level>>& got, const std:
 }
 
 // Checks the whole top of book plus the error count after one step.
-void expect(const std::string& step, const book::BookBuilder& b,
+template <typename Builder>
+void expect(const std::string& step, const Builder& b,
             std::optional<Top> bid, std::optional<Top> ask, uint64_t errors,
             uint16_t locate = kLocate) {
     check(step + ": best bid", same(b.best_bid(locate), bid));
@@ -115,8 +119,9 @@ void expect(const std::string& step, const book::BookBuilder& b,
 
 // --- The sequence -----------------------------------------------------------------
 
+template <typename Builder>
 void sequence_test() {
-    book::BookBuilder b(1024);
+    Builder b(1024);
 
     b.on_add(add(1001, 'B', 100, k189_50));
     expect("1 A 1001 BUY 100 @ 189.50", b, Top{k189_50, 100, 1}, std::nullopt, 0);
@@ -161,8 +166,9 @@ void sequence_test() {
 }
 
 // U keeps the old order's side: a replaced SELL must stay on the ask side.
+template <typename Builder>
 void replace_sell_test() {
-    book::BookBuilder b(16);
+    Builder b(16);
     b.on_add(add(2001, 'S', 300, k189_60));
     b.on_replace(replace(2001, 2002, 100, k189_55));
 
@@ -171,8 +177,9 @@ void replace_sell_test() {
 }
 
 // U from an unknown ref: an error, and the new order must not appear.
+template <typename Builder>
 void replace_unknown_test() {
-    book::BookBuilder b(16);
+    Builder b(16);
     b.on_add(add(1001, 'B', 100, k189_50));
     b.on_replace(replace(9999, 1002, 200, k189_55));
 
@@ -184,11 +191,12 @@ void replace_unknown_test() {
 }
 
 // Two stocks, same prices, one global order map: books must stay separate.
+template <typename Builder>
 void two_stocks_test() {
     constexpr uint16_t kAapl = 13;
     constexpr uint16_t kMsft = 14;
 
-    book::BookBuilder b(16);
+    Builder b(16);
     b.on_add(add(1001, 'B', 100, k189_50, kAapl));
     b.on_add(add(1002, 'B',  70, k189_50, kMsft));
     b.on_add(add(2001, 'S', 300, k189_60, kMsft));
@@ -202,13 +210,21 @@ void two_stocks_test() {
     expect("after E 1002: MSFT bid gone", b, std::nullopt, Top{k189_60, 300, 1}, 0, kMsft);
 }
 
+// Every test, against one builder type. `name` labels its PASS/FAIL lines.
+template <typename Builder>
+void run_all(const std::string& name) {
+    current = name;
+    sequence_test<Builder>();
+    replace_sell_test<Builder>();
+    replace_unknown_test<Builder>();
+    two_stocks_test<Builder>();
+}
+
 } // namespace
 
 int main() {
-    sequence_test();
-    replace_sell_test();
-    replace_unknown_test();
-    two_stocks_test();
+    run_all<book::BookBuilder>("map");
+    run_all<book::VectorBookBuilder>("vector");
 
     std::cout << (failures == 0 ? "All cases passed\n" : "Some cases FAILED\n");
     return failures == 0 ? 0 : 1;

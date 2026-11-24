@@ -3,13 +3,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "book/level.hpp"
+#include "book/map_levels.hpp"
+#include "book/vector_levels.hpp"
 #include "itch/dispatch.hpp"
 #include "itch/messages.hpp"
 
@@ -24,28 +26,25 @@ struct Order {
     uint32_t shares;   // what's left; reduced by E, C, X
 };
 
-// One price level: the aggregate of every order resting at that price.
-// This is what consumers read; individual orders stay hidden behind it.
-struct Level {
-    uint64_t shares;   // sum of the orders' shares (64-bit: many 32-bit orders add up)
-    uint32_t orders;   // how many orders are at this price
+// Both sides of one stock. Levels is the container for one side (MapLevels or
+// VectorLevels); its argument says which price is better: higher for bids, lower for asks.
+template <template <typename> class Levels>
+struct BasicBook {
+    Levels<std::greater<>> bids;
+    Levels<std::less<>>    asks;
 };
 
-// Both sides of one stock. The comparator makes begin() the best price on each side:
-//   bids sorted high -> low, so begin() is the highest bid
-//   asks sorted low -> high, so begin() is the lowest ask
-struct Book {
-    std::map<uint32_t, Level, std::greater<>> bids;
-    std::map<uint32_t, Level>                 asks;
-};
-
-// Builds every stock's book from ITCH messages. (Message handling comes next.)
-class BookBuilder {
+// Builds every stock's book from ITCH messages. Levels picks how each side is stored;
+// everything else (the order map, the rules, the error policy) is shared.
+template <template <typename> class Levels>
+class BasicBookBuilder {
 public:
+    using Book = BasicBook<Levels>;
+
     static constexpr std::size_t kMaxLocates = 65536;   // locate is a uint16_t
 
     // Reserve the order map up front, so it never rehashes (an O(n) pause) mid-day.
-    explicit BookBuilder(std::size_t expected_orders = 1 << 20) {
+    explicit BasicBookBuilder(std::size_t expected_orders = 1 << 20) {
         orders_.reserve(expected_orders);
     }
 
@@ -92,13 +91,13 @@ public:
     }
 
     // Top of book: {price, level}, or nothing if that side is empty.
-    std::optional<std::pair<uint32_t, Level>> best_bid(uint16_t locate) const { return best(books_[locate].bids); }
-    std::optional<std::pair<uint32_t, Level>> best_ask(uint16_t locate) const { return best(books_[locate].asks); }
+    std::optional<std::pair<uint32_t, Level>> best_bid(uint16_t locate) const { return books_[locate].bids.best(); }
+    std::optional<std::pair<uint32_t, Level>> best_ask(uint16_t locate) const { return books_[locate].asks.best(); }
 
     // Any level by side and price (depth below the top), or nothing if no order rests there.
     std::optional<Level> level(uint16_t locate, char side, uint32_t price) const {
         const Book& book = books_[locate];
-        return side == 'B' ? find_level(book.bids, price) : find_level(book.asks, price);
+        return side == 'B' ? book.bids.find(price) : book.asks.find(price);
     }
 
     // Messages that couldn't be applied: unknown order ref, or too many shares.
@@ -119,8 +118,8 @@ private:
         const bool gone = order.shares == 0;
 
         Book& book = books_[order.locate];
-        if (order.side == 'B') remove_shares(book.bids, order.price, shares, gone);
-        else                   remove_shares(book.asks, order.price, shares, gone);
+        if (order.side == 'B') book.bids.remove(order.price, shares, gone);
+        else                   book.asks.remove(order.price, shares, gone);
 
         if (gone) orders_.erase(it);   // last: `order` refers into this node
     }
@@ -131,45 +130,8 @@ private:
         if (!inserted) { ++errors_; return; }   // ref already live: keep the first one
 
         Book& book = books_[order.locate];
-        if (order.side == 'B') add_shares(book.bids, order.price, order.shares);
-        else                   add_shares(book.asks, order.price, order.shares);
-    }
-
-    // begin() is the best price on either side, thanks to each map's comparator.
-    template <typename Levels>
-    static std::optional<std::pair<uint32_t, Level>> best(const Levels& levels) {
-        if (levels.empty()) return std::nullopt;
-        return *levels.begin();
-    }
-
-    template <typename Levels>
-    static std::optional<Level> find_level(const Levels& levels, uint32_t price) {
-        auto it = levels.find(price);
-        if (it == levels.end()) return std::nullopt;
-        return it->second;
-    }
-
-    // Put one new order's shares on its level, creating the level if it's the first
-    // order at that price.
-    template <typename Levels>
-    static void add_shares(Levels& levels, uint32_t price, uint32_t shares) {
-        Level& level = levels[price];   // new key -> Level{} = {0 shares, 0 orders}
-        level.shares += shares;
-        ++level.orders;
-    }
-
-    // Take shares off one level; drop the level once its last order is gone.
-    // A template because bids and asks are different map types (the comparator is
-    // part of the type), yet this logic is identical for both.
-    template <typename Levels>
-    static void remove_shares(Levels& levels, uint32_t price, uint32_t shares, bool order_gone) {
-        auto it = levels.find(price);
-        if (it == levels.end()) return;   // can't happen if orders_ and levels agree
-
-        Level& level = it->second;
-        level.shares -= shares;
-        if (order_gone) --level.orders;
-        if (level.orders == 0) levels.erase(it);
+        if (order.side == 'B') book.bids.add(order.price, order.shares);
+        else                   book.asks.add(order.price, order.shares);
     }
 
     std::unordered_map<uint64_t, Order> orders_;       // order ref -> order, all stocks
@@ -177,7 +139,12 @@ private:
     uint64_t errors_ = 0;
 };
 
-// Fails to compile, naming the missing method, if BookBuilder drifts from the concept.
+// The two versions to compare. BookBuilder keeps its old meaning (the std::map book).
+using BookBuilder       = BasicBookBuilder<MapLevels>;
+using VectorBookBuilder = BasicBookBuilder<VectorLevels>;
+
+// Fails to compile, naming the missing method, if either drifts from the concept.
 static_assert(itch::ItchHandler<BookBuilder>);
+static_assert(itch::ItchHandler<VectorBookBuilder>);
 
 } // namespace book
