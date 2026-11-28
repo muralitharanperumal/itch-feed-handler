@@ -11,6 +11,7 @@
 #include "book/level.hpp"
 #include "book/map_levels.hpp"
 #include "book/ref_map.hpp"
+#include "book/null_levels.hpp"
 #include "book/vector_levels.hpp"
 #include "itch/dispatch.hpp"
 #include "itch/messages.hpp"
@@ -102,6 +103,9 @@ public:
     // Messages that couldn't be applied: unknown order ref, or too many shares.
     uint64_t errors() const { return errors_; }
 
+    // One stock's whole book (both sides), read-only: e.g. to measure its depth.
+    const Book& book(uint16_t locate) const { return books_[locate]; }
+
     // Orders resting right now, across all stocks.
     std::size_t live_orders() const { return orders_.size(); }
 
@@ -144,6 +148,7 @@ private:
 // The two versions to compare. BookBuilder keeps its old meaning (the std::map book).
 using BookBuilder       = BasicBookBuilder<MapLevels>;
 using VectorBookBuilder = BasicBookBuilder<VectorLevels>;
+using NullBookBuilder   = BasicBookBuilder<NullLevels>;   // benchmark baseline: no levels
 
 // Fails to compile, naming the missing method, if either drifts from the concept.
 static_assert(itch::ItchHandler<BookBuilder>);

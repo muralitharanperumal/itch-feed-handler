@@ -54,6 +54,14 @@ target_compile_options(book_bench PRIVATE
   $<$<CONFIG:Release>:-O3 -march=native>
 )
 
+# The same comparison on a real Nasdaq day (data/*.NASDAQ_ITCH50).
+add_executable(real_bench bench/real_bench.cpp)
+target_include_directories(real_bench PRIVATE include)
+target_compile_options(real_bench PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 enable_testing()
 
 function(add_unit_test name)

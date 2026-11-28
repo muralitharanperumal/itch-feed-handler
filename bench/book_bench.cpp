@@ -205,21 +205,7 @@ std::vector<Op> generate(std::size_t n, uint64_t seed, Spread spread) {
     return ops;
 }
 
-// A level type that does nothing: a book built with it does all the shared work
-// (order map lookups/inserts/erases, validation, reduce) and none of the level work.
-// Timing it shows how much of the per-message cost is NOT the level container.
-template <typename Better>
-class NullLevels {
-public:
-    void reserve(std::size_t) {}
-    std::size_t size() const { return 0; }
-    bool empty() const { return true; }
-    void add(uint32_t, uint32_t) {}
-    void remove(uint32_t, uint32_t, bool) {}
-    std::optional<std::pair<uint32_t, book::Level>> best() const { return std::nullopt; }
-    std::optional<book::Level> find(uint32_t) const { return std::nullopt; }
-};
-using NullBookBuilder = book::BasicBookBuilder<NullLevels>;
+using book::NullBookBuilder;   // all the order-map work, no levels: see null_levels.hpp
 
 // --- Timing ---------------------------------------------------------------------------
 
