@@ -9,3 +9,4 @@ itch-feed-handler
 .vscode/
 bench*
 *.trace
+data/
