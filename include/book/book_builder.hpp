@@ -5,12 +5,12 @@
 #include <functional>
 #include <optional>
 #include <span>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "book/level.hpp"
 #include "book/map_levels.hpp"
+#include "book/ref_map.hpp"
 #include "book/vector_levels.hpp"
 #include "itch/dispatch.hpp"
 #include "itch/messages.hpp"
@@ -43,10 +43,9 @@ public:
 
     static constexpr std::size_t kMaxLocates = 65536;   // locate is a uint16_t
 
-    // Reserve the order map up front, so it never rehashes (an O(n) pause) mid-day.
-    explicit BasicBookBuilder(std::size_t expected_orders = 1 << 20) {
-        orders_.reserve(expected_orders);
-    }
+    // Size the order map up front, so it never grows (an O(n) pause) mid-day.
+    explicit BasicBookBuilder(std::size_t expected_orders = 1 << 20)
+        : orders_(expected_orders) {}
 
     // A: a new order rests on the book.
     void on_add(const itch::AddOrder& m) {
@@ -59,13 +58,13 @@ public:
     // U: the old order leaves the book, a new one (new ref, price, shares) joins it,
     // on the same stock and side.
     void on_replace(const itch::OrderReplace& m) {
-        auto old_it = orders_.find(m.original_order_ref);
-        const bool valid = old_it != orders_.end()
+        const Order* found = orders_.find(m.original_order_ref);
+        const bool valid = found != nullptr
                         && m.shares > 0
                         && !orders_.contains(m.new_order_ref);
         if (!valid) { ++errors_; return; }   // check everything before changing anything
 
-        const Order old = old_it->second;           // a copy: reduce() erases the node
+        const Order old = *found;                   // a copy: reduce() erases its slot
         reduce(m.original_order_ref, old.shares);   // remove it, as D would
         insert(m.new_order_ref, Order{old.locate, old.side, m.price, m.shares});
     }
@@ -85,9 +84,9 @@ public:
 
     // D carries no share count: reduce by whatever is left.
     void on_delete(const itch::OrderDelete& m) {
-        auto it = orders_.find(m.order_ref);
-        if (it == orders_.end()) { ++errors_; return; }
-        reduce(m.order_ref, it->second.shares);
+        const Order* order = orders_.find(m.order_ref);
+        if (order == nullptr) { ++errors_; return; }
+        reduce(m.order_ref, order->shares);
     }
 
     // Top of book: {price, level}, or nothing if that side is empty.
@@ -108,10 +107,10 @@ private:
     // Bad data (unknown ref, more shares than remain) is counted and ignored:
     // the book is left exactly as it was.
     void reduce(uint64_t order_ref, uint32_t shares) {
-        auto it = orders_.find(order_ref);
-        if (it == orders_.end()) { ++errors_; return; }
+        Order* found = orders_.find(order_ref);
+        if (found == nullptr) { ++errors_; return; }
 
-        Order& order = it->second;
+        Order& order = *found;
         if (shares > order.shares) { ++errors_; return; }
 
         order.shares -= shares;
@@ -121,20 +120,20 @@ private:
         if (order.side == 'B') book.bids.remove(order.price, shares, gone);
         else                   book.asks.remove(order.price, shares, gone);
 
-        if (gone) orders_.erase(it);   // last: `order` refers into this node
+        if (gone) orders_.erase(order_ref);   // last: `order` refers into its slot
     }
 
     // The shared tail of A and U: store the order, then add it to its level.
     void insert(uint64_t order_ref, const Order& order) {
-        const auto [it, inserted] = orders_.try_emplace(order_ref, order);
-        if (!inserted) { ++errors_; return; }   // ref already live: keep the first one
+        // false: ref already live (keep the first one), or ref 0 (can't be stored)
+        if (!orders_.insert(order_ref, order)) { ++errors_; return; }
 
         Book& book = books_[order.locate];
         if (order.side == 'B') book.bids.add(order.price, order.shares);
         else                   book.asks.add(order.price, order.shares);
     }
 
-    std::unordered_map<uint64_t, Order> orders_;       // order ref -> order, all stocks
+    RefMap<Order> orders_;                             // order ref -> order, all stocks
     std::vector<Book> books_ = std::vector<Book>(kMaxLocates);   // indexed by locate
     uint64_t errors_ = 0;
 };
