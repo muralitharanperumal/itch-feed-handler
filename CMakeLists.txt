@@ -38,6 +38,14 @@ target_compile_options(itch_to_pcap PRIVATE
   $<$<CONFIG:Release>:-O3 -march=native>
 )
 
+# Step 5: a pcap through two simulated lossy lines, the A/B arbiter and the book builder.
+add_executable(ab_replay src/ab_replay.cpp)
+target_include_directories(ab_replay PRIVATE include)
+target_compile_options(ab_replay PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 # Benchmark: never sanitized; only meaningful in a Release build.
 add_executable(book_bench bench/book_bench.cpp)
 target_include_directories(book_bench PRIVATE include)
