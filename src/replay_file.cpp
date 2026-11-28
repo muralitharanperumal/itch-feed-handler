@@ -27,6 +27,35 @@ namespace {
 // The types the book builder applies; any other type goes to on_unknown.
 constexpr std::string_view kBookTypes = "SRAFDECXU";
 
+// The ITCH 5.0 message types, for the report.
+const char* type_name(char type) {
+    switch (type) {
+    case 'S': return "system event";
+    case 'R': return "stock directory";
+    case 'H': return "trading action";
+    case 'Y': return "Reg SHO restriction";
+    case 'L': return "market participant position";
+    case 'V': return "MWCB decline levels";
+    case 'W': return "MWCB status";
+    case 'K': return "IPO quoting period";
+    case 'J': return "LULD auction collar";
+    case 'h': return "operational halt";
+    case 'A': return "add order";
+    case 'F': return "add order (MPID)";
+    case 'E': return "order executed";
+    case 'C': return "order executed with price";
+    case 'X': return "order cancel";
+    case 'D': return "order delete";
+    case 'U': return "order replace";
+    case 'P': return "trade (non-cross)";
+    case 'Q': return "cross trade";
+    case 'B': return "broken trade";
+    case 'I': return "NOII (imbalance)";
+    case 'N': return "retail price improvement";
+    default:  return "?";
+    }
+}
+
 // Prices have 4 implied decimals: 1895000 -> "189.5000".
 void print_side(const char* name, const std::optional<std::pair<uint32_t, book::Level>>& top) {
     if (!top) { std::printf("  %s  (empty)\n", name); return; }
@@ -64,9 +93,10 @@ int main(int argc, char** argv) {
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
         std::printf("%s: %zu bytes\n", path.c_str(), file.size());
-        std::printf("  %llu records, %.3f s, %.1f ns/msg, %.0f MB/s\n",
-                    static_cast<unsigned long long>(walk.records), secs,
-                    secs * 1e9 / static_cast<double>(walk.records), static_cast<double>(file.size()) / secs / 1e6);
+        const double records = static_cast<double>(walk.records);
+        std::printf("  %llu records in %.3f s: %.2f M msgs/s, %.1f ns/msg, %.0f MB/s\n",
+                    static_cast<unsigned long long>(walk.records), secs, records / secs / 1e6,
+                    secs * 1e9 / records, static_cast<double>(file.size()) / secs / 1e6);
         if (walk.truncated)
             std::printf("  truncated: last %zu bytes (from offset %zu) aren't a whole record\n",
                         file.size() - walk.used, walk.used);
@@ -74,11 +104,15 @@ int main(int argc, char** argv) {
         std::printf("book: %llu errors, %zu live orders, %zu symbols\n",
                     static_cast<unsigned long long>(book.errors()), book.live_orders(), symbols.size());
 
-        std::printf("types the book doesn't apply:");
-        for (std::size_t t = 0; t < by_type.size(); ++t)
-            if (by_type[t] != 0 && kBookTypes.find(static_cast<char>(t)) == std::string_view::npos)
-                std::printf("  %c:%llu", static_cast<char>(t), static_cast<unsigned long long>(by_type[t]));
-        std::printf("\n");
+        // Every type seen; "-" marks the ones the book doesn't apply (they go to on_unknown).
+        std::printf("messages by type (- = not applied to the book):\n");
+        for (std::size_t t = 0; t < by_type.size(); ++t) {
+            if (by_type[t] == 0) continue;
+            const char type = static_cast<char>(t);
+            const bool applied = kBookTypes.find(type) != std::string_view::npos;
+            std::printf("  %c %c %-28s %13llu  %5.2f%%\n", applied ? ' ' : '-', type, type_name(type),
+                        static_cast<unsigned long long>(by_type[t]), 100.0 * static_cast<double>(by_type[t]) / records);
+        }
 
         for (int i = 2; i < argc; ++i) {
             const std::optional<uint16_t> locate = symbols.locate(argv[i]);
