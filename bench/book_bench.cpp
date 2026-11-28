@@ -9,7 +9,10 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <random>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include "book/book_builder.hpp"
@@ -115,6 +118,7 @@ std::vector<Op> generate(std::size_t n, uint64_t seed, Spread spread) {
     std::vector<Op> ops;
     ops.reserve(n);
     uint32_t next_ref = 1;
+    std::size_t peak_live = 0;
 
     // An order is gone: mark it dead and swap-remove it from `live` (O(1)).
     auto kill = [&](uint32_t ref) {
@@ -187,9 +191,34 @@ std::vector<Op> generate(std::size_t n, uint64_t seed, Spread spread) {
         ops.push_back({ref, 0, executed, 'E', 0});
         if (full) kill(ref);
         else      o.shares -= executed;
+        peak_live = std::max(peak_live, live.size());
     }
+
+    // The workload's shape at the end: is it realistic?
+    std::set<uint32_t> bid_prices, ask_prices;
+    for (uint32_t ref : live) {
+        (orders[ref].side == 'B' ? bid_prices : ask_prices).insert(orders[ref].price);
+    }
+    std::printf("  shape: live orders at end %zu (peak %zu), levels bid %zu / ask %zu\n",
+                live.size(), peak_live, bid_prices.size(), ask_prices.size());
     return ops;
 }
+
+// A level type that does nothing: a book built with it does all the shared work
+// (order map lookups/inserts/erases, validation, reduce) and none of the level work.
+// Timing it shows how much of the per-message cost is NOT the level container.
+template <typename Better>
+class NullLevels {
+public:
+    void reserve(std::size_t) {}
+    std::size_t size() const { return 0; }
+    bool empty() const { return true; }
+    void add(uint32_t, uint32_t) {}
+    void remove(uint32_t, uint32_t, bool) {}
+    std::optional<std::pair<uint32_t, book::Level>> best() const { return std::nullopt; }
+    std::optional<book::Level> find(uint32_t) const { return std::nullopt; }
+};
+using NullBookBuilder = book::BasicBookBuilder<NullLevels>;
 
 // --- Timing ---------------------------------------------------------------------------
 
@@ -253,17 +282,19 @@ int main() {
 
     std::printf("%zu ops per workload, seed 42, median of %d runs\n\n", kOps, kRuns);
 
-    const auto realistic = generate(kOps, 42, Spread::NearMid);
     std::printf("realistic workload (adds near the mid):\n");
-    const double real_map = bench<book::BookBuilder>("map", realistic, kRuns);
-    const double real_vec = bench<book::VectorBookBuilder>("vector", realistic, kRuns);
+    const auto realistic = generate(kOps, 42, Spread::NearMid);
+    const double real_map  = bench<book::BookBuilder>("map", realistic, kRuns);
+    const double real_vec  = bench<book::VectorBookBuilder>("vector", realistic, kRuns);
+    const double real_null = bench<NullBookBuilder>("null", realistic, kRuns);
 
-    const auto hostile = generate(kOps, 42, Spread::Uniform);
     std::printf("\nhostile workload (adds uniform over +/-%d ticks):\n", kUniformTicks);
-    const double host_map = bench<book::BookBuilder>("map", hostile, kRuns);
-    const double host_vec = bench<book::VectorBookBuilder>("vector", hostile, kRuns);
+    const auto hostile = generate(kOps, 42, Spread::Uniform);
+    const double host_map  = bench<book::BookBuilder>("map", hostile, kRuns);
+    const double host_vec  = bench<book::VectorBookBuilder>("vector", hostile, kRuns);
+    const double host_null = bench<NullBookBuilder>("null", hostile, kRuns);
 
-    std::printf("\nns/msg (median)   map      vector\n");
-    std::printf("realistic        %6.1f   %6.1f\n", real_map, real_vec);
-    std::printf("hostile          %6.1f   %6.1f\n", host_map, host_vec);
+    std::printf("\nns/msg (median)   map      vector   null (no levels)\n");
+    std::printf("realistic        %6.1f   %6.1f   %6.1f\n", real_map, real_vec, real_null);
+    std::printf("hostile          %6.1f   %6.1f   %6.1f\n", host_map, host_vec, host_null);
 }
