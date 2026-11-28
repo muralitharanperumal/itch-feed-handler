@@ -30,6 +30,14 @@ target_compile_options(replay_file PRIVATE
   $<$<CONFIG:Release>:-O3 -march=native>
 )
 
+# Converts a Nasdaq historical ITCH file into a pcap of MoldUDP64 packets.
+add_executable(itch_to_pcap src/itch_to_pcap.cpp)
+target_include_directories(itch_to_pcap PRIVATE include)
+target_compile_options(itch_to_pcap PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 # Benchmark: never sanitized; only meaningful in a Release build.
 add_executable(book_bench bench/book_bench.cpp)
 target_include_directories(book_bench PRIVATE include)
