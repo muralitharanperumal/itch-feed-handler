@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -75,15 +76,30 @@ public:
     }
 
 private:
-    // Walk back from the best price, past every level strictly better than `price`.
-    // Returns the index just after them:
+    // How many entries to scan linearly from the best before switching to binary search.
+    // Near-BBO prices are found within these; far ones don't pay a long linear walk.
+    static constexpr std::size_t kLinearScan = 8;
+
+    // The index just after every level strictly better than `price`:
     //   [i, size)    levels better than price (usually only a few)
     //   i - 1        the level AT price, if it exists; otherwise a worse one (or none)
     //   i            where a new level at `price` must be inserted
     std::size_t position(uint32_t price) const {
-        std::size_t i = levels_.size();
-        while (i > 0 && Better{}(levels_[i - 1].price, price)) --i;
-        return i;
+        const std::size_t n = levels_.size();
+        const std::size_t stop = n > kLinearScan ? n - kLinearScan : 0;
+
+        // 1. Walk back over the last few entries (the common case: price is near the best).
+        std::size_t i = n;
+        while (i > stop && Better{}(levels_[i - 1].price, price)) --i;
+        if (i > stop || i == 0) return i;   // the boundary was in the scanned tail
+
+        // 2. All of the tail is better than price: binary search the rest, [0, stop).
+        // The vector is sorted worst -> best, so "not better than price" holds for a
+        // prefix and fails for the suffix; partition_point finds where it flips.
+        const auto first_better = std::partition_point(
+            levels_.begin(), levels_.begin() + static_cast<std::ptrdiff_t>(stop),
+            [price](const Entry& e) { return !Better{}(e.price, price); });
+        return static_cast<std::size_t>(first_better - levels_.begin());
     }
 
     std::vector<Entry> levels_;   // sorted worst -> best

@@ -210,6 +210,44 @@ void two_stocks_test() {
     expect("after E 1002: MSFT bid gone", b, std::nullopt, Top{k189_60, 300, 1}, 0, kMsft);
 }
 
+// More levels than VectorLevels scans linearly (8), so prices far from the best go
+// through its binary search. Prices are added out of order to exercise sorted insert.
+template <typename Builder>
+void many_levels_test() {
+    constexpr uint32_t kLevels = 20;
+    constexpr uint32_t kCent = 100;
+    Builder b(64);
+
+    // i = 0, 7, 14, 1, 8, ... : every value 0..19 once (7 and 20 share no factor).
+    for (uint32_t n = 0; n < kLevels; ++n) {
+        const uint32_t i = (n * 7) % kLevels;
+        b.on_add(add(1000 + i, 'B', 100 + i, k189_50 - i * kCent));   // bids 189.50 down
+        b.on_add(add(2000 + i, 'S', 100 + i, k189_60 + i * kCent));   // asks 189.60 up
+    }
+    expect("20 levels: best is the top", b, Top{k189_50, 100, 1}, Top{k189_60, 100, 1}, 0);
+
+    bool all_found = true;
+    for (uint32_t i = 0; i < kLevels; ++i) {
+        const auto bid = b.level(kLocate, 'B', k189_50 - i * kCent);
+        const auto ask = b.level(kLocate, 'S', k189_60 + i * kCent);
+        all_found = all_found && bid && bid->shares == 100 + i && ask && ask->shares == 100 + i;
+    }
+    check("20 levels: every level found with its shares", all_found);
+    check("20 levels: a price between levels isn't found",
+          !b.level(kLocate, 'B', k189_50 - 15 * kCent + 50));
+
+    // Remove deep levels (index 15: past the linear tail) and one more order at 17.
+    b.on_delete(del(1015));
+    b.on_delete(del(2015));
+    b.on_add(add(3017, 'B', 1, k189_50 - 17 * kCent));
+    check("deep delete: 15 ticks away is gone on both sides",
+          !b.level(kLocate, 'B', k189_50 - 15 * kCent) && !b.level(kLocate, 'S', k189_60 + 15 * kCent));
+    const auto l17 = b.level(kLocate, 'B', k189_50 - 17 * kCent);
+    check("deep add: 17 ticks away joins its level (117 + 1, 2 orders)",
+          l17 && l17->shares == 118 && l17->orders == 2);
+    expect("deep changes: best unchanged", b, Top{k189_50, 100, 1}, Top{k189_60, 100, 1}, 0);
+}
+
 // Every test, against one builder type. `name` labels its PASS/FAIL lines.
 template <typename Builder>
 void run_all(const std::string& name) {
@@ -218,6 +256,7 @@ void run_all(const std::string& name) {
     replace_sell_test<Builder>();
     replace_unknown_test<Builder>();
     two_stocks_test<Builder>();
+    many_levels_test<Builder>();
 }
 
 } // namespace

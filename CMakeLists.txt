@@ -22,6 +22,14 @@ target_link_options(itch-feed-handler PRIVATE
   $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
 
+# Benchmark: never sanitized; only meaningful in a Release build.
+add_executable(book_bench bench/book_bench.cpp)
+target_include_directories(book_bench PRIVATE include)
+target_compile_options(book_bench PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 enable_testing()
 
 function(add_unit_test name)
