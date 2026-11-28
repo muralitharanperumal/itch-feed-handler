@@ -12,6 +12,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -273,28 +274,45 @@ double bench(const char* name, const std::vector<Op>& ops, int runs) {
 
 } // namespace
 
-int main() {
+// Usage: book_bench [map|vector|null|all] [realistic|hostile|all]
+// Both default to "all". Pick one book and one workload to get a clean profile, e.g.
+//   xcrun xctrace record --template 'Time Profiler' --launch -- ./build/book_bench map hostile
+int main(int argc, char** argv) {
 #ifndef NDEBUG
     std::printf("WARNING: not a Release build (NDEBUG unset): timings are not meaningful\n");
 #endif
+    const std::string_view which_book = argc > 1 ? argv[1] : "all";
+    const std::string_view which_load = argc > 2 ? argv[2] : "all";
+    const auto pick = [](std::string_view want, std::string_view name) {
+        return want == "all" || want == name;
+    };
+
     constexpr std::size_t kOps = 10'000'000;
     constexpr int kRuns = 5;
-
     std::printf("%zu ops per workload, seed 42, median of %d runs\n\n", kOps, kRuns);
 
-    std::printf("realistic workload (adds near the mid):\n");
-    const auto realistic = generate(kOps, 42, Spread::NearMid);
-    const double real_map  = bench<book::BookBuilder>("map", realistic, kRuns);
-    const double real_vec  = bench<book::VectorBookBuilder>("vector", realistic, kRuns);
-    const double real_null = bench<NullBookBuilder>("null", realistic, kRuns);
+    struct Row { const char* name; Spread spread; double map, vec, null; };
+    Row rows[] = {
+        {"realistic", Spread::NearMid, 0, 0, 0},
+        {"hostile",   Spread::Uniform, 0, 0, 0},
+    };
 
-    std::printf("\nhostile workload (adds uniform over +/-%d ticks):\n", kUniformTicks);
-    const auto hostile = generate(kOps, 42, Spread::Uniform);
-    const double host_map  = bench<book::BookBuilder>("map", hostile, kRuns);
-    const double host_vec  = bench<book::VectorBookBuilder>("vector", hostile, kRuns);
-    const double host_null = bench<NullBookBuilder>("null", hostile, kRuns);
+    for (Row& row : rows) {
+        if (!pick(which_load, row.name)) continue;
+        std::printf("%s workload (%s):\n", row.name,
+                    row.spread == Spread::NearMid ? "adds near the mid" : "adds uniform over +/-500 ticks");
+        const auto ops = generate(kOps, 42, row.spread);
+        if (pick(which_book, "map"))    row.map  = bench<book::BookBuilder>("map", ops, kRuns);
+        if (pick(which_book, "vector")) row.vec  = bench<book::VectorBookBuilder>("vector", ops, kRuns);
+        if (pick(which_book, "null"))   row.null = bench<NullBookBuilder>("null", ops, kRuns);
+        std::printf("\n");
+    }
 
-    std::printf("\nns/msg (median)   map      vector   null (no levels)\n");
-    std::printf("realistic        %6.1f   %6.1f   %6.1f\n", real_map, real_vec, real_null);
-    std::printf("hostile          %6.1f   %6.1f   %6.1f\n", host_map, host_vec, host_null);
+    // The summary table only makes sense when everything ran.
+    if (which_book == "all" && which_load == "all") {
+        std::printf("ns/msg (median)   map      vector   null (no levels)\n");
+        for (const Row& row : rows) {
+            std::printf("%-16s %6.1f   %6.1f   %6.1f\n", row.name, row.map, row.vec, row.null);
+        }
+    }
 }

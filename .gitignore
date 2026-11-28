@@ -7,3 +7,5 @@ itch-feed-handler
 *.dSYM/
 .DS_Store
 .vscode/
+bench*
+*.trace
