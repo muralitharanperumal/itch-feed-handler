@@ -107,19 +107,35 @@ struct AddOrder {
     uint32_t  price;         // 4 implied decimals
 };
 
-inline std::optional<AddOrder> parse_add_order(std::span<const std::byte> data) {
-    if (data.size() < AddOrder::kSize) return std::nullopt;
-
+// The 36 bytes A and F share. Precondition: data.size() >= AddOrder::kSize.
+inline AddOrder parse_add_fields(std::span<const std::byte> data) {
     AddOrder order;
     order.header = parse_header(data);
-    if (order.header.type != 'A') return std::nullopt;
-
     order.order_ref = read_be<uint64_t>(data.subspan<11, 8>());
     order.side = static_cast<char>(data[19]);
     order.shares = read_be<uint32_t>(data.subspan<20, 4>());
     std::memcpy(order.stock, data.subspan<24, 8>().data(), sizeof(order.stock));
     order.price = read_be<uint32_t>(data.subspan<32, 4>());
     return order;
+}
+
+inline std::optional<AddOrder> parse_add_order(std::span<const std::byte> data) {
+    if (data.size() < AddOrder::kSize) return std::nullopt;
+    if (static_cast<char>(data[0]) != 'A') return std::nullopt;
+    return parse_add_fields(data);
+}
+
+// ---- F: Add Order with MPID Attribution (40 bytes) ----
+//
+// An A plus a 4-byte MPID (the market maker who posted it) at offset 36. For the book
+// it's an ordinary add, so it parses into an AddOrder with header.type == 'F'. The MPID
+// is dropped: nothing reads it yet.
+inline constexpr std::size_t kAddOrderMpidSize = 40;
+
+inline std::optional<AddOrder> parse_add_order_mpid(std::span<const std::byte> data) {
+    if (data.size() < kAddOrderMpidSize) return std::nullopt;
+    if (static_cast<char>(data[0]) != 'F') return std::nullopt;
+    return parse_add_fields(data);
 }
 
 // ---- D: Order Delete (19 bytes) ----

@@ -69,6 +69,28 @@ int main() {
               !itch::parse_add_order(add_bytes.first(itch::AddOrder::kSize - 1)).has_value());
         check("Add Order rejects an Order Delete",
               !itch::parse_add_order(std::as_bytes(std::span{kOrderDelete})).has_value());
+        check("Add Order rejects an F",
+              !itch::parse_add_order(std::as_bytes(std::span{kAddOrderMpid})).has_value());
+    }
+
+    // ---- F: Add Order with MPID Attribution ----
+    {
+        const auto f_bytes = std::as_bytes(std::span{kAddOrderMpid});
+        auto add = itch::parse_add_order_mpid(f_bytes);
+        check("F parses into an AddOrder", add.has_value());
+        if (add) {
+            check("F header.type = 'F'", add->header.type == 'F');
+            check("F header.locate = 13", add->header.locate == 13);
+            check("F order_ref = 1004", add->order_ref == 1004);
+            check("F side = 'B'", add->side == 'B');
+            check("F shares = 100", add->shares == 100);
+            check("F stock = 'AAPL    '", std::memcmp(add->stock, "AAPL    ", 8) == 0);
+            check("F price = 1895000", add->price == 1895000);
+        }
+        check("F rejects 39 bytes (MPID cut short)",
+              !itch::parse_add_order_mpid(f_bytes.first(itch::kAddOrderMpidSize - 1)).has_value());
+        check("F rejects an A",
+              !itch::parse_add_order_mpid(std::as_bytes(std::span{kAddOrder})).has_value());
     }
 
     // ---- D: Order Delete ----

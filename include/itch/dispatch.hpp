@@ -22,7 +22,7 @@ concept ItchHandler = requires(H& h,
                                std::span<const std::byte> raw) {
     h.on_system_event(s);        // S
     h.on_stock_directory(r);     // R
-    h.on_add(a);                 // A
+    h.on_add(a);                 // A, and F (an A with MPID attribution)
     h.on_delete(d);              // D
     h.on_execute(e);             // E
     h.on_execute_with_price(c);  // C
@@ -57,6 +57,10 @@ void dispatch(std::span<const std::byte> msg, H& handler) {
         break;
     case 'A':
         if (auto m = parse_add_order(msg)) handler.on_add(*m);
+        else handler.on_malformed(msg);
+        break;
+    case 'F':   // an A with attribution: same add, header.type says 'F'
+        if (auto m = parse_add_order_mpid(msg)) handler.on_add(*m);
         else handler.on_malformed(msg);
         break;
     case 'D':

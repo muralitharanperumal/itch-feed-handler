@@ -65,6 +65,16 @@ void counting_tests() {
           h.count('A') == 2 && h.parsed() == 16);
 }
 
+// F goes to on_add (as an AddOrder whose header.type is 'F'), not to on_unknown.
+void attributed_add_tests() {
+    itch::CountingHandler h;
+    itch::dispatch(bytes(kAddOrderMpid), h);
+    check("F: count('F') = 1, not unknown", h.count('F') == 1 && h.unknown() == 0);
+
+    itch::dispatch(bytes(kAddOrderMpid).first(39), h);
+    check("F cut to 39 bytes: malformed", h.malformed() == 1 && h.count('F') == 1);
+}
+
 void printing_tests() {
     std::ostringstream out;
     itch::PrintingHandler h(out);
@@ -99,6 +109,7 @@ void printing_tests() {
 
 int main() {
     counting_tests();
+    attributed_add_tests();
     printing_tests();
 
     std::cout << (failures == 0 ? "All cases passed\n" : "Some cases FAILED\n");
