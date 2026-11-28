@@ -22,6 +22,14 @@ target_link_options(itch-feed-handler PRIVATE
   $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
 
+# Replays a Nasdaq historical ITCH file (data/*.bin) through the book builder.
+add_executable(replay_file src/replay_file.cpp)
+target_include_directories(replay_file PRIVATE include)
+target_compile_options(replay_file PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 # Benchmark: never sanitized; only meaningful in a Release build.
 add_executable(book_bench bench/book_bench.cpp)
 target_include_directories(book_bench PRIVATE include)

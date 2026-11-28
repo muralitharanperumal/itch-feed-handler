@@ -102,6 +102,9 @@ public:
     // Messages that couldn't be applied: unknown order ref, or too many shares.
     uint64_t errors() const { return errors_; }
 
+    // Orders resting right now, across all stocks.
+    std::size_t live_orders() const { return orders_.size(); }
+
 private:
     // The shared core of E, C, X and D: take `shares` off an order and off its level.
     // Bad data (unknown ref, more shares than remain) is counted and ignored:
