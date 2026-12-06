@@ -53,6 +53,15 @@ public:
     std::span<const std::byte> bytes() const { return {data_, size_}; }
     std::size_t size() const { return size_; }
 
+    // Replace the access-pattern hint given at construction (MADV_SEQUENTIAL), e.g. with
+    // MADV_NORMAL when the file will be read more than once: SEQUENTIAL lets the kernel
+    // drop pages soon after they're read, so a second pass would fault them back in.
+    // A hint only: returns false (errno set) if the kernel rejects it.
+    bool advise(int advice) const {
+        if (data_ == nullptr) return true;   // empty file: nothing mapped
+        return ::madvise(const_cast<std::byte*>(data_), size_, advice) == 0;
+    }
+
 private:
     // Close the descriptor and throw, keeping the errno of the call that failed.
     [[noreturn]] static void fail(int fd, const std::string& what) {

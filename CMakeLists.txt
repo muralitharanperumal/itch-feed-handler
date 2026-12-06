@@ -62,6 +62,14 @@ target_compile_options(real_bench PRIVATE
   $<$<CONFIG:Release>:-O3 -march=native>
 )
 
+# Per-packet latency percentiles on a real day's pcap.
+add_executable(latency_bench bench/latency_bench.cpp)
+target_include_directories(latency_bench PRIVATE include)
+target_compile_options(latency_bench PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 enable_testing()
 
 function(add_unit_test name)
@@ -82,3 +90,4 @@ add_unit_test(packer_test)
 add_unit_test(pcap_writer_test)
 add_unit_test(pcap_reader_test)
 add_unit_test(ab_lines_test)
+add_unit_test(histogram_test)
