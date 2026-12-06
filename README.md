@@ -8,6 +8,13 @@ It is tested on a real trading day: Nasdaq's full-day sample file for 30 January
 (368 million messages, 8,713 stocks) replays with **0 book errors**. The same day, sent as
 UDP packets over two simulated lossy lines, produces a **bit-identical** result.
 
+## How this was built
+
+This is a learning project, built step by step with an AI coding assistant as a
+pair programmer: much of the code was written with its help, while I worked through each
+component, made the design choices, ran and analysed the benchmarks and experiments, and
+checked the results against real data.
+
 ## Pipeline
 
 ```
