@@ -33,7 +33,7 @@ Nasdaq file ─► mmap ─► [len][msg] walker ──────────�
 | Order book: one open-addressing order map (`RefMap`) for all stocks, price levels per stock and side (`std::map` or sorted vector) | `include/book/` |
 | Historical files: `mmap` + `MADV_SEQUENTIAL`, length-prefixed record walker | `include/common/mapped_file.hpp`, `include/feed/file_records.hpp` |
 | ITCH file → MoldUDP64 → pcap (Ethernet/IPv4/UDP to a multicast group), and a pcap reader | `include/mold/packer.hpp`, `include/net/` |
-| Two simulated lines from one capture: independent drops, skew, 10 Gb/s serialisation | `include/feed/ab_lines.hpp` |
+| Two simulated lines from one capture: each packet lost on A, on B or neither (optionally on both), skew, 10 Gb/s serialisation | `include/feed/ab_lines.hpp` |
 
 ## Build
 
@@ -43,7 +43,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-Requires a C++23 compiler (tested with Apple clang 17). Release is the default build type.
+Requires a C++20 compiler (tested with Apple clang 17). Release is the default build type.
 
 | Program | What it does |
 |---|---|
