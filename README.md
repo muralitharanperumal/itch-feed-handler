@@ -1,6 +1,6 @@
 # ITCH feed handler
 
-A NASDAQ TotalView-ITCH 5.0 feed handler in C++23: it receives MoldUDP64 packets on two
+A NASDAQ TotalView-ITCH 5.0 feed handler in C++20: it receives MoldUDP64 packets on two
 redundant lines (A/B), arbitrates them into one gap-free, in-order message stream, parses
 the messages and builds a full-depth order book for every stock.
 
