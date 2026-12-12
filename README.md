@@ -1,8 +1,9 @@
 # ITCH feed handler
 
-A NASDAQ TotalView-ITCH 5.0 feed handler in C++20: it receives MoldUDP64 packets on two
+A NASDAQ TotalView-ITCH 5.0 feed handler in C++20: it processes MoldUDP64 packets from two
 redundant lines (A/B), arbitrates them into one gap-free, in-order message stream, parses
-the messages and builds a full-depth order book for every stock.
+the messages and builds a full-depth order book for every stock. The two lines are
+simulated from a packet capture (there is no network socket).
 
 It is tested on a real trading day: Nasdaq's full-day sample file for 30 January 2019
 (368 million messages, 8,713 stocks) replays with **0 book errors**. The same day, sent as
@@ -17,13 +18,19 @@ checked the results against real data.
 
 ## Pipeline
 
+```mermaid
+flowchart LR
+    PCAP[("pcap of MoldUDP64 packets")] --> AB["lines A and B<br/>(simulated loss, skew)"]
+    AB --> SEQ["A/B arbiter<br/>(Sequencer)"] --> WM["Mold packet walker"]
+    FILE[("Nasdaq ITCH file")] --> MF["mmap"] --> WR["length-prefixed<br/>record walker"]
+    WM --> DISP["dispatch<br/>(parse)"]
+    WR --> DISP
+    DISP --> BOOK["BookBuilder<br/>order map + price levels"]
 ```
-                     ┌──────────────── live path ─────────────────┐
-UDP (lines A and B) ─► Mold walker ─► A/B arbiter (Sequencer) ─────┤
-                                                                   ├─► dispatch ─► BookBuilder
-Nasdaq file ─► mmap ─► [len][msg] walker ──────────────────────────┘    (parse)    order map + price levels
-                     └────── historical replay (the reference) ────┘
-```
+
+The top row is the live path. The bottom row replays the file directly and serves as the
+reference. Diagrams of each part (arbitration, the order book's structures, the
+programs) are in [doc/architecture.md](doc/architecture.md).
 
 | Part | Where |
 |---|---|
@@ -34,6 +41,7 @@ Nasdaq file ─► mmap ─► [len][msg] walker ──────────�
 | Historical files: `mmap` + `MADV_SEQUENTIAL`, length-prefixed record walker | `include/common/mapped_file.hpp`, `include/feed/file_records.hpp` |
 | ITCH file → MoldUDP64 → pcap (Ethernet/IPv4/UDP to a multicast group), and a pcap reader | `include/mold/packer.hpp`, `include/net/` |
 | Two simulated lines from one capture: each packet lost on A, on B or neither (optionally on both), skew, 10 Gb/s serialisation | `include/feed/ab_lines.hpp` |
+| Latency histogram: fixed memory, 10 ns buckets to 100 µs, 1 µs buckets to 100 ms | `include/common/histogram.hpp` |
 
 ## Build
 
@@ -51,6 +59,7 @@ Requires a C++20 compiler (tested with Apple clang 17). Release is the default b
 | `itch_to_pcap <file> <out.pcap> <YYYY-MM-DD>` | packs the day into MoldUDP64 packets (≤ 1472-byte UDP payloads) in a pcap; opens in Wireshark |
 | `ab_replay <pcap> [--drop P] [--lose-both Q] [--skew-us N] [--seed S]` | the full live path: pcap → two lossy lines → arbiter → book, with the same digests |
 | `real_bench <file> [parse\|null\|map\|vector\|all] [runs]` | the benchmark below, on a real day |
+| `latency_bench <pcap> [map\|vector] [sequential\|normal\|random]` | per-packet processing time percentiles on the day's pcap |
 | `book_bench [map\|vector\|null\|all] [realistic\|hostile\|all]` | the same comparison on generated workloads |
 
 ## Data
@@ -132,6 +141,30 @@ median of 5 runs.
 The synthetic "realistic" workload was too shallow: there the two tie, which would have
 suggested the container doesn't matter. Real data sits between the two workloads in depth
 and behaves like the hostile one. Measuring on real data changed the conclusion.
+
+## Results: per-packet latency
+
+`latency_bench <pcap> vector|map`: the day's 7.8M packets on one line with no loss. Each
+packet is timed around the arbiter call (arbiter → parse → book), and the times are
+recorded in a histogram. The pcap is loaded into memory in 256 MB chunks just ahead of
+use, outside the timer, so disk reads don't land in the timings.
+
+| ns per packet | p50 | p90 | p99 | p99.9 | p99.99 | max |
+|---|---|---|---|---|---|---|
+| **vector** | **3,760** | **5,010** | **7,840** | **13,210** | **18,130** | 7.9 ms |
+| map | 6,170 | 8,630 | 12,760 | 20,050 | 35,300 | 15.7 ms |
+
+- The vector is lower at every percentile. Its tail (p99.9 ÷ p50 ≈ 3.5×) comes from cache
+  misses that vary from packet to packet: cold orders and quiet stocks' levels.
+- The millisecond maxima are the OS pausing the process, not the handler. They are few and
+  clustered in time.
+- Packets are packed full (~47 messages on average, 34–69 depending on message sizes), so
+  "per packet" covers a varying amount of work.
+- The clock on this machine ticks every ~42 ns, so each measurement is good to about one
+  tick (~1% at the median). An empty start/stop measures 0 or one tick.
+- No loss means every arbiter call processes exactly one packet. With loss, a call that
+  fills a hole also drains the held packets behind it, and those samples would need to be
+  reported separately.
 
 Machine: Apple M3 Pro, 36 GB, macOS 27.2.1, Apple clang 17, Release (`-O3 -march=native`).
 Single-threaded.
