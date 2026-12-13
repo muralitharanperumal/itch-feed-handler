@@ -46,6 +46,22 @@ target_compile_options(ab_replay PRIVATE
   $<$<CONFIG:Release>:-O3 -march=native>
 )
 
+# Replays a pcap onto two UDP multicast groups (lines A and B), paced by capture time.
+add_executable(mcast_sender src/mcast_sender.cpp)
+target_include_directories(mcast_sender PRIVATE include)
+target_compile_options(mcast_sender PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
+# Receives the two multicast lines, arbitrates them and builds the book: the live ab_replay.
+add_executable(mcast_receiver src/mcast_receiver.cpp)
+target_include_directories(mcast_receiver PRIVATE include)
+target_compile_options(mcast_receiver PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 # Benchmark: never sanitized; only meaningful in a Release build.
 add_executable(book_bench bench/book_bench.cpp)
 target_include_directories(book_bench PRIVATE include)
